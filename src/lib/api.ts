@@ -350,27 +350,38 @@ export async function handleApi(
         .object({ token: z.string().min(1).max(300) })
         .strict()
         .parse(await readJson(request));
-      const bucket = `login:${identity("login", request.headers.get("x-forwarded-for")?.split(",")[0] ?? "local")}`;
-      await mutate(store, bucket, (ledger) => {
-        ledger.events = ledger.events.filter(
-          (e) => Date.now() - Date.parse(e.at) < 600000,
-        );
-        if (ledger.events.length >= 10)
-          throw new DomainError(
-            "Too many sign-in attempts. Try again in 10 minutes.",
-            429,
+      const adminToken = process.env.ADMIN_TOKEN ?? "";
+      const validToken = constantEqual(token, adminToken);
+      try {
+        const bucket = `login:${identity("login", request.headers.get("x-forwarded-for")?.split(",")[0] ?? "local")}`;
+        await mutate(store, bucket, (ledger) => {
+          ledger.events = ledger.events.filter(
+            (e) => Date.now() - Date.parse(e.at) < 600000,
           );
-        ledger.events.push({
-          id: randomBytes(8).toString("hex"),
-          clusterId: "auth",
-          kind: "attempt",
-          title: "Sign-in attempt",
-          body: "",
-          actor: "anonymous",
-          at: new Date().toISOString(),
+          if (ledger.events.length >= 10)
+            throw new DomainError(
+              "Too many sign-in attempts. Try again in 10 minutes.",
+              429,
+            );
+          ledger.events.push({
+            id: randomBytes(8).toString("hex"),
+            clusterId: "auth",
+            kind: "attempt",
+            title: "Sign-in attempt",
+            body: "",
+            actor: "anonymous",
+            at: new Date().toISOString(),
+          });
         });
-      });
-      if (!constantEqual(token, process.env.ADMIN_TOKEN ?? ""))
+      } catch (error) {
+        // The operator needs access to the AWS power control during a Neon quota outage.
+        const quota =
+          error instanceof Error &&
+          error.name === "NeonDbError" &&
+          /^Server error \(HTTP status 402\):/.test(error.message);
+        if (!quota || !validToken || adminToken.length < 32) throw error;
+      }
+      if (!validToken)
         throw new DomainError("The owner access key is incorrect.", 401);
       const response = json({ ok: true });
       response.headers.append(

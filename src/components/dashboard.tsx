@@ -145,6 +145,7 @@ export function Dashboard() {
   const [selected, setSelected] = useState<string>();
   const [reportOpen, setReportOpen] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
+  const [ownerSessionVersion, setOwnerSessionVersion] = useState(0);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -231,6 +232,7 @@ export function Dashboard() {
       const json = await response.json();
       if (!response.ok) throw new Error(json.error);
       setLoginOpen(false);
+      setOwnerSessionVersion((version) => version + 1);
       setSelected(undefined);
       await load();
       setNotice("Live workspace opened.");
@@ -530,7 +532,13 @@ export function Dashboard() {
         <div className="topbar-actions">
           <span className={`mode-badge ${data?.mode === "live" ? "live" : ""}`}>
             <span />
-            {data?.mode === "live" ? "Live workspace" : "Interactive demo"}
+            {data?.mode === "live"
+              ? "Live workspace"
+              : data
+                ? "Interactive demo"
+                : loading
+                  ? "Connecting"
+                  : "Workspace offline"}
           </span>
           <button
             className="icon-button refresh"
@@ -613,6 +621,12 @@ export function Dashboard() {
               Retry
             </button>
           </div>
+        )}
+        {!loading && !data && error && (
+          <WorkerHostControl
+            key={ownerSessionVersion}
+            onSignIn={() => setLoginOpen(true)}
+          />
         )}
         {loading && !data ? (
           <div className="loading-workspace">
@@ -843,7 +857,9 @@ export function Dashboard() {
               {view === "connections" && (
                 <>
                   <div className="connection-grid">
-                    {data.mode === "live" && <WorkerHostControl />}
+                    {data.mode === "live" && (
+                      <WorkerHostControl onSignIn={() => setLoginOpen(true)} />
+                    )}
                     {data.integrations.map((i) => (
                       <section className="connection-card" key={i.id}>
                         <div className="connection-card-top">

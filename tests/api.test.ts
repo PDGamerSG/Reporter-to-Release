@@ -111,6 +111,37 @@ describe("application HTTP boundaries", () => {
     expect(await status.json()).toEqual({ state: "unconfigured" });
   });
 
+  it("lets the known owner access worker controls during a Neon quota outage", async () => {
+    const key = "owner-key-at-least-thirty-two-characters";
+    process.env.ADMIN_TOKEN = key;
+    const offlineStore = new MemoryStore();
+    offlineStore.read = async () => {
+      throw Object.assign(new Error("Server error (HTTP status 402): quota"), {
+        name: "NeonDbError",
+      });
+    };
+    const denied = await handleApi(
+      request("auth", "POST", { token: "incorrect-key" }),
+      ["auth"],
+      offlineStore,
+    );
+    expect(denied.status).toBe(503);
+    expect(denied.headers.get("set-cookie")).toBeNull();
+    const accepted = await handleApi(
+      request("auth", "POST", { token: key }),
+      ["auth"],
+      offlineStore,
+    );
+    expect(accepted.status).toBe(200);
+    const cookie = accepted.headers.get("set-cookie")!.split(";")[0];
+    const status = await handleApi(
+      request("worker-host", "GET", undefined, cookie),
+      ["worker-host"],
+      offlineStore,
+    );
+    expect(status.status).toBe(200);
+  });
+
   it("never accepts reporter IDs or deployment commands from the browser", async () => {
     const response = await handleApi(
       request("reports", "POST", {

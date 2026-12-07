@@ -4,7 +4,10 @@ import { useEffect, useState } from "react";
 import { Cpu, Power, RefreshCw } from "lucide-react";
 import type { WorkerHostState } from "@/lib/integrations/worker-host";
 
-const labels: Record<WorkerHostState, string> = {
+type DisplayState = WorkerHostState | "sign-in";
+
+const labels: Record<DisplayState, string> = {
+  "sign-in": "Owner sign-in required",
   running: "Running",
   stopped: "Offline",
   pending: "Starting",
@@ -25,13 +28,14 @@ async function requestState(enabled?: boolean, signal?: AbortSignal) {
           body: JSON.stringify({ enabled }),
         }),
   });
+  if (response.status === 403 && enabled === undefined) return "sign-in";
   const result = await response.json();
   if (!response.ok) throw new Error(result.error ?? "Could not reach AWS.");
-  return result.state as WorkerHostState;
+  return result.state as DisplayState;
 }
 
-export function WorkerHostControl() {
-  const [state, setState] = useState<WorkerHostState>();
+export function WorkerHostControl({ onSignIn }: { onSignIn: () => void }) {
+  const [state, setState] = useState<DisplayState>();
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
 
@@ -109,7 +113,12 @@ export function WorkerHostControl() {
           {error}
         </p>
       )}
-      {state !== "unconfigured" && (
+      {state === "sign-in" && (
+        <button className="button secondary" onClick={onSignIn}>
+          Open live workspace
+        </button>
+      )}
+      {state !== "unconfigured" && state !== "sign-in" && (
         <div className="guide-actions">
           <button
             className="button secondary"
