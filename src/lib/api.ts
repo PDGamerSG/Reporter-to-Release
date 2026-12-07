@@ -32,7 +32,6 @@ import {
   telegramSecretValid,
   telegramUrl,
 } from "./integrations/telegram";
-import { workerHost } from "./integrations/worker-host";
 import {
   presentReporterCluster,
   presentTriage,
@@ -345,6 +344,22 @@ export async function handleApi(
     if (method !== "GET" && method !== "HEAD") checkOrigin(request);
     const ctx = context(request);
 
+    if (
+      parts.join("/") === "worker-host" &&
+      (method === "GET" || method === "POST")
+    ) {
+      owner(ctx);
+      const enabled =
+        method === "POST"
+          ? z
+              .object({ enabled: z.boolean() })
+              .strict()
+              .parse(await readJson(request)).enabled
+          : undefined;
+      const { workerHost } = await import("./integrations/worker-host");
+      return json({ state: await workerHost(enabled) });
+    }
+
     if (parts[0] === "auth" && method === "POST") {
       const { token } = z
         .object({ token: z.string().min(1).max(300) })
@@ -554,21 +569,6 @@ export async function handleApi(
     }
 
     await initializeDemo(store, ctx);
-    if (
-      parts.join("/") === "worker-host" &&
-      (method === "GET" || method === "POST")
-    ) {
-      owner(ctx);
-      const enabled =
-        method === "POST"
-          ? z
-              .object({ enabled: z.boolean() })
-              .strict()
-              .parse(await readJson(request)).enabled
-          : undefined;
-      return json({ state: await workerHost(enabled) });
-    }
-
     if (parts[0] === "workspace" && method === "GET")
       return json(await workspaceView(store, ctx), 200, ctx);
     if (parts[0] === "reports" && parts[2] === "screenshots" && parts[3]) {

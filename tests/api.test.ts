@@ -120,6 +120,12 @@ describe("application HTTP boundaries", () => {
         name: "NeonDbError",
       });
     };
+    const privateStatus = await handleApi(
+      request("worker-host"),
+      ["worker-host"],
+      offlineStore,
+    );
+    expect(privateStatus.status).toBe(403);
     const denied = await handleApi(
       request("auth", "POST", { token: "incorrect-key" }),
       ["auth"],
