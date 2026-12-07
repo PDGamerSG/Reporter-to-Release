@@ -77,6 +77,12 @@ The active [AWS engineering service](engineering-runtime.md) runs manager, repro
 
 Slack is explicitly deferred. Install its bridge through Switch Console later and verify native identity, addressing, and original-reporter confirmation before allowing real traffic.
 
+## Worker host power control
+
+Open **Connections** in the signed-in live workspace. The **Background worker host** card reads the EC2 state and can start or stop the dedicated AWS host. Stopping pauses Concierge, engineering, and Switch chat until the host is started again. Vercel continues serving the web bug desk and Neon retains the ledger.
+
+Set `WORKER_HOST_REGION` and `WORKER_HOST_INSTANCE_ID` in Vercel production. Prefer a dedicated OIDC role in `WORKER_HOST_ROLE_ARN`. If the AWS organization blocks OIDC, use a dedicated IAM user's access key in `WORKER_HOST_ACCESS_KEY_ID` and `WORKER_HOST_SECRET_ACCESS_KEY`. Allow `ec2:DescribeInstances` only in the host region and scope `ec2:StartInstances` and `ec2:StopInstances` to the exact worker instance ARN. The application takes the instance ID from server configuration.
+
 ## Shut down
 
 Export authorized ledger data and take any required backups first. Stop the worker to stop delivery, then pause/remove the web deployment if appropriate. Terminating EC2 alone does not release its Elastic IP or every retained volume. Review EC2, EBS snapshots/volumes, Elastic IP, Neon, Vercel, DNS, and GitHub webhooks separately before deleting resources. Remove only records and resources created for this project.

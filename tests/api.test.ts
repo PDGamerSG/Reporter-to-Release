@@ -80,6 +80,37 @@ describe("application HTTP boundaries", () => {
     expect((await live.json()).mode).toBe("live");
   });
 
+  it("keeps worker host controls private to the live owner", async () => {
+    const path = "worker-host";
+    const unauthenticated = await handleApi(
+      request(path, "POST", { enabled: false }),
+      [path],
+      store,
+    );
+    expect(unauthenticated.status).toBe(403);
+    const login = await handleApi(
+      request("auth", "POST", { token: "test-admin-token" }),
+      ["auth"],
+      store,
+    );
+    const cookie = login.headers.get("set-cookie")!.split(";")[0];
+    const crossOrigin = await handleApi(
+      request(path, "POST", { enabled: false }, cookie, {
+        origin: "https://other.example",
+      }),
+      [path],
+      store,
+    );
+    expect(crossOrigin.status).toBe(403);
+    const status = await handleApi(
+      request(path, "GET", undefined, cookie),
+      [path],
+      store,
+    );
+    expect(status.status).toBe(200);
+    expect(await status.json()).toEqual({ state: "unconfigured" });
+  });
+
   it("never accepts reporter IDs or deployment commands from the browser", async () => {
     const response = await handleApi(
       request("reports", "POST", {

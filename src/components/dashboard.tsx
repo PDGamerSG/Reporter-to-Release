@@ -38,6 +38,7 @@ import {
 import type { Command as WorkflowCommand, State } from "@/lib/domain/types";
 import type { Workspace } from "@/lib/presentation";
 import { ReportForm } from "./report-form";
+import { WorkerHostControl } from "./worker-host-control";
 import { Roly, SketchDefs } from "./roly";
 import {
   Empty,
@@ -842,6 +843,7 @@ export function Dashboard() {
               {view === "connections" && (
                 <>
                   <div className="connection-grid">
+                    {data.mode === "live" && <WorkerHostControl />}
                     {data.integrations.map((i) => (
                       <section className="connection-card" key={i.id}>
                         <div className="connection-card-top">
@@ -860,7 +862,10 @@ export function Dashboard() {
                           </span>
                           <span className={`connection-status ${i.status}`}>
                             <span />
-                            {i.status}
+                            {i.status === "disconnected" &&
+                            (i.id === "switch" || i.id === "engineering")
+                              ? "offline"
+                              : i.status}
                           </span>
                         </div>
                         <h2>{i.name}</h2>

@@ -32,6 +32,7 @@ import {
   telegramSecretValid,
   telegramUrl,
 } from "./integrations/telegram";
+import { workerHost } from "./integrations/worker-host";
 import {
   presentReporterCluster,
   presentTriage,
@@ -542,6 +543,21 @@ export async function handleApi(
     }
 
     await initializeDemo(store, ctx);
+    if (
+      parts.join("/") === "worker-host" &&
+      (method === "GET" || method === "POST")
+    ) {
+      owner(ctx);
+      const enabled =
+        method === "POST"
+          ? z
+              .object({ enabled: z.boolean() })
+              .strict()
+              .parse(await readJson(request)).enabled
+          : undefined;
+      return json({ state: await workerHost(enabled) });
+    }
+
     if (parts[0] === "workspace" && method === "GET")
       return json(await workspaceView(store, ctx), 200, ctx);
     if (parts[0] === "reports" && parts[2] === "screenshots" && parts[3]) {
