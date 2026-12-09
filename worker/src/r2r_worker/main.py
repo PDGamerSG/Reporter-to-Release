@@ -18,6 +18,27 @@ from r2r_worker.boundary import parse_engineering_command, reporter_answer
 
 log = logging.getLogger("r2r-worker")
 
+# Polling the Vercel API costs one function invocation per request, so the
+# worker slows down when there is nothing to do and backs off hard when the
+# API refuses it (for example a firewall rule or a paused deployment).
+POLL_MIN = 5
+POLL_IDLE_MAX = 120
+POLL_REFUSED_MAX = 900
+REFUSED_STATUSES = {401, 403, 404, 410, 429}
+
+
+def next_delay(current: float, *, busy: bool) -> float:
+    return POLL_MIN if busy else min(current * 2, POLL_IDLE_MAX)
+
+
+def refused_delay(current: float, error: Exception) -> float | None:
+    if (
+        isinstance(error, httpx.HTTPStatusError)
+        and error.response.status_code in REFUSED_STATUSES
+    ):
+        return min(max(current, 60) * 2, POLL_REFUSED_MAX)
+    return None
+
 
 class Worker:
     def __init__(self):
@@ -234,9 +255,11 @@ class Worker:
         self.db.commit()
 
     async def outbox(self, public, engineering):
+        delay = POLL_MIN
         while True:
             try:
                 response = await self.post("worker/outbox", {})
+                delay = next_delay(delay, busy=bool(response["jobs"]))
                 for job in response["jobs"]:
                     try:
                         await self.deliver(job, public, engineering)
@@ -264,7 +287,8 @@ class Worker:
                         )
             except httpx.HTTPError as error:
                 log.warning("Outbox unavailable (%s)", type(error).__name__)
-            await asyncio.sleep(5)
+                delay = refused_delay(delay, error) or next_delay(delay, busy=False)
+            await asyncio.sleep(delay)
 
     async def process_outcome(self, outcome):
         request_id = outcome.get("requestId")
@@ -333,6 +357,7 @@ class Worker:
             await asyncio.sleep(5)
 
     async def heartbeat(self, public, engineering):
+        delay = 30
         while True:
             try:
                 await self.post(
@@ -343,9 +368,11 @@ class Worker:
                         "version": "1.0.0",
                     },
                 )
+                delay = 30
             except httpx.HTTPError as error:
                 log.warning("Heartbeat failed (%s)", type(error).__name__)
-            await asyncio.sleep(30)
+                delay = refused_delay(delay, error) or 30
+            await asyncio.sleep(delay)
 
     async def run(self):
         async with (

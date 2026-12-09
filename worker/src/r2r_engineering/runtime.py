@@ -37,6 +37,21 @@ from r2r_engineering.state import State, eligible_stage
 log = logging.getLogger("r2r-engineering")
 ROLES = ("manager", "reproducer", "fixer", "reviewer")
 HEARTBEAT_INTERVAL = 30
+# Each poll is a billed Vercel function invocation: slow down when idle and
+# back off hard when the API refuses the worker (firewall, paused project).
+WORK_POLL_MIN = 20
+WORK_POLL_IDLE_MAX = 300
+REFUSED_MAX = 900
+REFUSED_STATUSES = {401, 403, 404, 410, 429}
+
+
+def refused_delay(current, error):
+    if (
+        isinstance(error, httpx.HTTPStatusError)
+        and error.response.status_code in REFUSED_STATUSES
+    ):
+        return min(max(current, 60) * 2, REFUSED_MAX)
+    return None
 
 
 def handoff_matches(message, event_id, recipient, body):
@@ -551,6 +566,7 @@ class Runtime:
             log.warning("%s %s blocked: %s", bug, stage, type(error).__name__)
 
     async def heartbeat(self, connections):
+        delay = HEARTBEAT_INTERVAL
         while True:
             try:
                 response = await self.api.post(
@@ -563,9 +579,11 @@ class Runtime:
                     },
                 )
                 response.raise_for_status()
+                delay = HEARTBEAT_INTERVAL
             except Exception as error:  # noqa: BLE001 -- liveness must not interrupt measured work
                 log.warning("Engineering heartbeat failed: %s", type(error).__name__)
-            await asyncio.sleep(HEARTBEAT_INTERVAL)
+                delay = refused_delay(delay, error) or HEARTBEAT_INTERVAL
+            await asyncio.sleep(delay)
 
     async def run(self):
         async with AsyncExitStack() as stack:
@@ -586,23 +604,34 @@ class Runtime:
             )
             heartbeat = asyncio.create_task(self.heartbeat(connections))
             try:
+                delay = WORK_POLL_MIN
                 while True:
                     try:
                         cursor = ""
+                        busy = False
                         while True:
                             response = await self.api.get(
                                 "/api/engineering/work", params={"after": cursor}
                             )
                             response.raise_for_status()
                             batch = response.json()
+                            busy = busy or bool(batch["clusters"])
                             for cluster in batch["clusters"]:
                                 await self.process(cluster)
                             cursor = batch.get("nextCursor")
                             if not cursor:
                                 break
+                        delay = (
+                            WORK_POLL_MIN
+                            if busy
+                            else min(delay * 2, WORK_POLL_IDLE_MAX)
+                        )
                     except Exception as error:  # noqa: BLE001 -- supervise the long-running service
                         log.warning("Engineering poll failed: %s", type(error).__name__)
-                    await asyncio.sleep(20)
+                        delay = refused_delay(delay, error) or min(
+                            delay * 2, WORK_POLL_IDLE_MAX
+                        )
+                    await asyncio.sleep(delay)
             finally:
                 heartbeat.cancel()
                 await asyncio.gather(heartbeat, return_exceptions=True)
